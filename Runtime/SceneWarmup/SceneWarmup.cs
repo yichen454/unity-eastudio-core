@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using SceneObj = UnityEngine.SceneManagement.Scene;
 
@@ -185,25 +186,46 @@ namespace EAStudio.Core.SceneWarmup
 
         // ── 活动场景控制 ──────────────────────────────────────────────────────
 
-        /// <summary>将目标场景设为 Unity 活动场景（影响光照 / 音频）。场景必须已加载。</summary>
+        /// <summary>
+        /// 将已加载的目标场景设为活动场景，并更新光照探针。
+        /// </summary>
         public void SetSceneActive()
         {
             if (!HasValidScene) return;
 
             SceneObj loaded = SceneManager.GetSceneByPath(scenePath);
-            if (loaded.IsValid() && loaded.isLoaded)
+            if (!loaded.IsValid() || !loaded.isLoaded)
             {
-                SceneManager.SetActiveScene(loaded);
-                LightProbes.TetrahedralizeAsync();
-            }
-            else
                 Debug.LogWarning($"[SceneWarmup] 无法激活 '{SceneName}'：场景尚未加载。");
+                return;
+            }
+
+            SetActiveSceneWithLightProbes(loaded);
         }
 
-        /// <summary>将活动场景恢复为包含本组件的场景。</summary>
+        /// <summary>
+        /// 当前渲染管线支持 APV 时选择场景对应的烘焙集；
+        /// 否则请求异步执行传统光照探针的四面体化。忽略无效或未加载的场景。
+        /// </summary>
+        /// <remarks>
+        /// 此方法不会切换活动场景，也不会等待探针数据准备完成。
+        /// </remarks>
+        /// <param name="scene">需要使用其探针配置的已加载场景。</param>
+        public void SetLightProbes(SceneObj scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded) return;
+
+            if (GraphicsSettings.currentRenderPipeline is IProbeVolumeEnabledRenderPipeline pipeline &&
+                pipeline.supportProbeVolume)
+                ProbeReferenceVolume.instance.SetActiveScene(scene);
+            else
+                LightProbes.TetrahedralizeAsync();
+        }
+
+        /// <summary>恢复包含本组件的活动场景，并更新光照探针。</summary>
         public void RestoreActiveScene()
         {
-            SceneManager.SetActiveScene(gameObject.scene);
+            SetActiveSceneWithLightProbes(gameObject.scene);
         }
 
         // ── 协程 ──────────────────────────────────────────────────────────────
@@ -286,11 +308,18 @@ namespace EAStudio.Core.SceneWarmup
             onSceneUnloaded.Invoke();
         }
 
-        // setActiveOnLoad 仅在非 PreloadOnly 模式下应用。
+        // PreloadOnly 模式下，调用方必须在激活后显式选择活动场景。
         private void ApplySetActiveScene(SceneObj loaded)
         {
-            if (setActiveOnLoad && !IsPreloadOnly && loaded.IsValid())
-                SceneManager.SetActiveScene(loaded);
+            if (setActiveOnLoad && !IsPreloadOnly)
+                SetActiveSceneWithLightProbes(loaded);
+        }
+
+        // 仅在 Unity 成功切换活动场景后更新光照探针。
+        private void SetActiveSceneWithLightProbes(SceneObj scene)
+        {
+            if (scene.IsValid() && scene.isLoaded && SceneManager.SetActiveScene(scene))
+                SetLightProbes(scene);
         }
     }
 

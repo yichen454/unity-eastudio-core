@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.9] - 2026-11-02
+
+### Changed
+- Select Adaptive Probe Volume baking sets through the shared render pipeline interface, and use asynchronous legacy light probe tetrahedralization when APV is disabled.
+- Update light probes consistently when SceneWarmup changes or restores the active scene.
+
+### Validation
+- SceneWarmup compiled against Unity 6000.3.10f1 reference assemblies. Live scene switching and HDRP rendering remain unverified.
+
 ## [1.4.8] - 2026-10-31
 
 ### Added
