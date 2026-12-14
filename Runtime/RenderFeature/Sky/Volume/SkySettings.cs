@@ -21,7 +21,8 @@ namespace EAStudio.Core.RenderFeature.Sky
         [Tooltip("天空盒线性曝光强度倍率（1.0 为正常，2.0 为两倍亮度）。")]
         public MinFloatParameter exposure = new MinFloatParameter(1f, 0f, true);
 
-        [Tooltip("环境漫反射与反射同步更新模式。")]
+        // Retained only for serialized profile and source compatibility. Ambient and HDRI reflections have dedicated controls.
+        [HideInInspector]
         public EnvUpdateModeParameter updateMode = new EnvUpdateModeParameter(EnvUpdateMode.Realtime);
 
         public virtual int GetParameterHashCode()

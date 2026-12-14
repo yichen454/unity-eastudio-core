@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.10] - 2026-12-14
+
+### Added
+- Optional HDRI sky reflections with `Off`, `OnChanged`, and `Realtime` modes, configurable 0.1-60 second update intervals, and 64-512 cubemap resolutions.
+- Dedicated HDRI Sky Volume inspector for reflection mode, update interval, and resolution controls.
+
+### Changed
+- Reflection captures use a sky-only snapshot without clouds or scene objects, bind the captured cubemap during rendering, and restore the previous reflection settings when disabled, released, or when scenes or play mode change.
+- Hide the legacy `SkySettings.updateMode` field while retaining serialized and source compatibility; ambient and HDRI reflection updates now have independent controls.
+- Move the Environment Lighting header so it covers both ambient mode and intensity multiplier.
+
+### Validation
+- Unity 6000.3.10f1 loaded the new runtime and editor types with zero console errors, and the HDRI reflection parameters were present on `HDRISky`. Runtime reflection capture quality, mode switching, and XR rendering remain unverified.
+
 ## [1.4.9] - 2026-11-02
 
 ### Changed

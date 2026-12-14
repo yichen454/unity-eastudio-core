@@ -24,6 +24,7 @@ namespace EAStudio.Core.RenderFeature.Sky
         private Shader m_Shader;
         private Material m_Material;
         private int m_LastStateHash = -1;
+        private readonly HDRISkyReflectionController m_Reflections = new HDRISkyReflectionController();
 
         public Material Material => EnsureMaterial();
 
@@ -109,6 +110,16 @@ namespace EAStudio.Core.RenderFeature.Sky
                 hash = hash * 31 + ((int)ambientMode).GetHashCode();
                 hash = hash * 31 + (hasClouds ? 1 : 0);
 
+                if (CanUpdateReflection(camera))
+                {
+                    int reflectionHash = hash;
+                    reflectionHash = reflectionHash * 31 + cubemapA.updateCount.GetHashCode();
+                    reflectionHash = reflectionHash * 31 + (cubemapB != null ? cubemapB.updateCount.GetHashCode() : 0);
+                    m_Reflections.Update(skyMat, reflectionHash, hdriSky.reflectionMode.value,
+                        (int)hdriSky.reflectionResolution.value, hdriSky.reflectionUpdateInterval.value,
+                        Time.realtimeSinceStartupAsDouble);
+                }
+
                 if (hash == m_LastStateHash)
                     return;
 
@@ -159,6 +170,16 @@ namespace EAStudio.Core.RenderFeature.Sky
         public void ResetState()
         {
             m_LastStateHash = -1;
+            m_Reflections.Dispose();
+        }
+
+        private static bool CanUpdateReflection(Camera camera)
+        {
+            if (camera == null || camera.cameraType == CameraType.Reflection || camera.cameraType == CameraType.Preview)
+                return false;
+            if (camera.cameraType == CameraType.SceneView)
+                return !Application.isPlaying;
+            return camera.cameraType == CameraType.Game && (Camera.main == null || camera == Camera.main);
         }
 
         public void Dispose()

@@ -62,7 +62,7 @@ namespace EAStudio.Core.RenderFeature.Sky
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
             Camera camera = renderingData.cameraData.camera;
-            if (camera == null || camera.cameraType == CameraType.Preview)
+            if (camera == null || camera.cameraType == CameraType.Preview || HDRISkyReflectionController.IsCaptureCamera(camera))
                 return;
 
             VolumeStack stack = VolumeManager.instance.stack;

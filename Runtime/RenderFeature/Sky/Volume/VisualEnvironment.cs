@@ -49,10 +49,10 @@ namespace EAStudio.Core.RenderFeature.Sky
         [Tooltip("天空渲染类型：None(无)、HDRI(全景贴图)、Procedural(物理大气程序化天空)。")]
         public SkyTypeParameter skyType = new SkyTypeParameter(SkyType.HDRI);
 
+        [Header("环境光照 (Environment Lighting)")]
         [Tooltip("环境光探针 (SH 球谐) 评估模式：Realtime(实时每帧同步)、OnChanged(参数变化时更新)、Off(关闭)。")]
         public SkyAmbientModeParameter skyAmbientMode = new SkyAmbientModeParameter(SkyAmbientMode.Realtime);
 
-        [Header("环境光照 (Environment Lighting)")]
         [Tooltip("环境光照（漫反射球谐 / Ambient SH）线性强度倍率，对标 Lighting 窗口中的 Environment Lighting -> Intensity Multiplier。")]
         public MinFloatParameter lightingMultiplier = new MinFloatParameter(1f, 0f);
 

@@ -32,6 +32,8 @@ namespace EAStudio.Core.RenderFeature.Sky
 
         public static void UpdateProceduralEnvironment(Camera camera, VisualEnvironment visualEnv, ProceduralSky proceduralSky, MoonSettings moonSettings = null, bool hasClouds = false)
         {
+            if (camera != null && camera.cameraType != CameraType.Reflection && camera.cameraType != CameraType.Preview)
+                s_HDRIController.ResetState();
             if (visualEnv == null || proceduralSky == null)
             {
                 RestoreOriginalSkybox();
