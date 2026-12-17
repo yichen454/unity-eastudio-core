@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.11] - 2026-12-17
+
+### Added
+- 新增灯光模式批量设置工具，支持物体层级或已加载场景、未激活物体筛选、撤销及 Prefab 实例覆盖记录。
+
+### Validation
+- Unity 6000.3.10f1 编译完成且控制台无错误；临时预览场景验证了模式修改、未激活物体筛选和撤销。已加载场景范围及 Prefab 覆盖尚未实测。
+
 ## [1.4.10] - 2026-12-14
 
 ### Added
