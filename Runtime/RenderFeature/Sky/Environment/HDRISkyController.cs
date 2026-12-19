@@ -100,8 +100,8 @@ namespace EAStudio.Core.RenderFeature.Sky
             unchecked
             {
                 hash = 17;
-                hash = hash * 31 + cubemapA.GetInstanceID();
-                hash = hash * 31 + (cubemapB != null ? cubemapB.GetInstanceID() : 0);
+                hash = hash * 31 + cubemapA.GetHashCode();
+                hash = hash * 31 + (cubemapB != null ? cubemapB.GetHashCode() : 0);
                 hash = hash * 31 + blendWeight.GetHashCode();
                 hash = hash * 31 + rotation.GetHashCode();
                 hash = hash * 31 + exposure.GetHashCode();

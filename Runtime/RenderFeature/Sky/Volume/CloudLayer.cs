@@ -150,7 +150,7 @@ namespace EAStudio.Core.RenderFeature.Sky
                 hash = hash * 31 + opacity.value.GetHashCode();
                 hash = hash * 31 + upperHemisphereOnly.value.GetHashCode();
                 hash = hash * 31 + resolution.value.GetHashCode();
-                hash = hash * 31 + (cloudMap.value != null ? cloudMap.value.GetInstanceID() : 0);
+                hash = hash * 31 + (cloudMap.value != null ? cloudMap.value.GetHashCode() : 0);
                 hash = hash * 31 + opacityR.value.GetHashCode();
                 hash = hash * 31 + opacityG.value.GetHashCode();
                 hash = hash * 31 + opacityB.value.GetHashCode();

@@ -81,7 +81,7 @@ namespace EAStudio.Core.RenderFeature.Sky
                 hash = hash * 31 + lunarPhase.value.GetHashCode();
                 hash = hash * 31 + earthshine.value.GetHashCode();
                 hash = hash * 31 + haloIntensity.value.GetHashCode();
-                hash = hash * 31 + (customMoonTexture.value != null ? customMoonTexture.value.GetInstanceID() : 0);
+                hash = hash * 31 + (customMoonTexture.value != null ? customMoonTexture.value.GetHashCode() : 0);
                 return hash;
             }
         }

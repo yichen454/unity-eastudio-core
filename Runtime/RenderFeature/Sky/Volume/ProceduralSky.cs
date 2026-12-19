@@ -69,7 +69,7 @@ namespace EAStudio.Core.RenderFeature.Sky
                 hash = hash * 31 + groundColor.value.GetHashCode();
                 hash = hash * 31 + groundFade.value.GetHashCode();
                 hash = hash * 31 + nightSkyColor.value.GetHashCode();
-                hash = hash * 31 + (nightSkyMap.value != null ? nightSkyMap.value.GetInstanceID() : 0);
+                hash = hash * 31 + (nightSkyMap.value != null ? nightSkyMap.value.GetHashCode() : 0);
                 hash = hash * 31 + nightExposure.value.GetHashCode();
                 hash = hash * 31 + nightRotation.value.GetHashCode();
                 return hash;

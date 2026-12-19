@@ -2,6 +2,11 @@ using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+#if UNITY_6000_3_OR_NEWER
+using ObjectId = UnityEngine.EntityId;
+#else
+using ObjectId = System.Int32;
+#endif
 
 namespace EAStudio.Core.Editor
 {
@@ -19,7 +24,7 @@ namespace EAStudio.Core.Editor
         bool completionHandled;
         bool sourceChanged;
         bool refreshingStatus;
-        readonly HashSet<int> relevantObjects=new HashSet<int>();
+        readonly HashSet<ObjectId> relevantObjects=new HashSet<ObjectId>();
         double lastStatusRefresh;
         Vector2 scroll;
 
@@ -58,16 +63,29 @@ namespace EAStudio.Core.Editor
                 if(stream.GetEventType(i)==ObjectChangeKind.ChangeAssetObjectProperties)
                 {
                     stream.GetChangeAssetObjectPropertiesEvent(i,out var change);
-                    if(relevantObjects.Contains(change.instanceId)) { sourceChanged=true; return; }
+#if UNITY_6000_4_OR_NEWER
+                    var id = change.entityId;
+#else
+                    var id = change.instanceId;
+#endif
+                    if(relevantObjects.Contains(id)) { sourceChanged=true; return; }
                 }
             }
+        }
+        static ObjectId GetObjectId(UnityEngine.Object value)
+        {
+#if UNITY_6000_3_OR_NEWER
+            return value.GetEntityId();
+#else
+            return value.GetInstanceID();
+#endif
         }
         void Track(UnityEngine.Object value)
         {
             if(!value) return;
-            relevantObjects.Add(value.GetInstanceID());
+            relevantObjects.Add(GetObjectId(value));
             var importer=AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(value));
-            if(importer) relevantObjects.Add(importer.GetInstanceID());
+            if(importer) relevantObjects.Add(GetObjectId(importer));
         }
         void TrackCurrentSources()
         {
@@ -244,9 +262,14 @@ namespace EAStudio.Core.Editor
             if(GUILayout.Button("Open Surface Baker")) TerrainColorMapBakerWindow.Open((TerrainColorMapBakeAsset)target);
         }
         [UnityEditor.Callbacks.OnOpenAsset]
-        static bool OnOpenAsset(int instanceId,int line)
+        static bool OnOpenAsset(ObjectId id, int line)
         {
-            if(EditorUtility.InstanceIDToObject(instanceId) is TerrainColorMapBakeAsset recipe) { TerrainColorMapBakerWindow.Open(recipe); return true; }
+#if UNITY_6000_3_OR_NEWER
+            var asset = EditorUtility.EntityIdToObject(id);
+#else
+            var asset = EditorUtility.InstanceIDToObject(id);
+#endif
+            if(asset is TerrainColorMapBakeAsset recipe) { TerrainColorMapBakerWindow.Open(recipe); return true; }
             return false;
         }
     }

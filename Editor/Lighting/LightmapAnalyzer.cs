@@ -26,13 +26,13 @@ namespace EAStudio.Core.Editor
         public static List<Entry> Scan(IEnumerable<GameObject> roots, bool includeInactive, LightmapData[] maps)
         {
             var entries = new List<Entry>();
-            var visited = new HashSet<int>();
+            var visited = new HashSet<MeshRenderer>();
             foreach (var root in roots)
             {
                 if (!root || !root.scene.IsValid() || EditorUtility.IsPersistent(root)) continue;
                 foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(includeInactive))
                 {
-                    if (!visited.Add(renderer.GetInstanceID())) continue;
+                    if (!visited.Add(renderer)) continue;
                     int index = renderer.lightmapIndex;
                     bool assigned = index >= 0 && index < 65534;
                     bool bound = assigned && index < maps.Length && maps[index] != null && maps[index].lightmapColor;
@@ -40,7 +40,7 @@ namespace EAStudio.Core.Editor
                     {
                         Renderer = renderer,
                         Path = GetPath(renderer.transform),
-                        ContributeGI = GameObjectUtility.AreStaticEditorFlagsSet(renderer.gameObject, StaticEditorFlags.ContributeGI),
+                        ContributeGI = (GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) & StaticEditorFlags.ContributeGI) != 0,
                         ReceiveGI = renderer.receiveGI,
                         Scale = renderer.scaleInLightmap,
                         Index = index,

@@ -128,20 +128,20 @@ namespace EAStudio.Core.RenderFeature.Grass
                 foreach (Terrain terrain in active)
                 {
                     TerrainData data = terrain.terrainData;
-                    hash = hash * 31 + terrain.GetInstanceID();
+                    hash = hash * 31 + terrain.GetHashCode();
                     hash = hash * 31 + terrain.transform.position.GetHashCode();
                     if (data == null) continue;
-                    hash = hash * 31 + data.GetInstanceID();
+                    hash = hash * 31 + data.GetHashCode();
                     hash = hash * 31 + data.size.GetHashCode();
                     hash = hash * 31 + data.heightmapResolution;
                     hash = hash * 31 + data.alphamapResolution;
-                    hash = hash * 31 + data.heightmapTexture.GetInstanceID();
-                    hash = hash * 31 + data.holesTexture.GetInstanceID();
+                    hash = hash * 31 + data.heightmapTexture.GetHashCode();
+                    hash = hash * 31 + data.holesTexture.GetHashCode();
                     foreach (TerrainLayer candidate in data.terrainLayers)
-                        hash = hash * 31 + (candidate != null ? candidate.GetInstanceID() : 0);
+                        hash = hash * 31 + (candidate != null ? candidate.GetHashCode() : 0);
                     int layerIndex = Array.IndexOf(data.terrainLayers, layer);
                     if (layerIndex >= 0 && layerIndex / 4 < data.alphamapTextureCount)
-                        hash = hash * 31 + data.GetAlphamapTexture(layerIndex / 4).GetInstanceID();
+                        hash = hash * 31 + data.GetAlphamapTexture(layerIndex / 4).GetHashCode();
                 }
             }
             bool rebuild = force || hash != discoveryHash;

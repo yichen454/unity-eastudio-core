@@ -2,6 +2,11 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+#if UNITY_6000_3_OR_NEWER
+using CubemapId = UnityEngine.EntityId;
+#else
+using CubemapId = System.Int32;
+#endif
 
 namespace EAStudio.Core.RenderFeature.Sky
 {
@@ -13,8 +18,8 @@ namespace EAStudio.Core.RenderFeature.Sky
     /// </summary>
     public static class SphericalHarmonicsUtils
     {
-        private static readonly Dictionary<int, CubemapProbe> s_CubemapCache = new Dictionary<int, CubemapProbe>();
-        private static readonly HashSet<int> s_UnreadableCubemapWarnings = new HashSet<int>();
+        private static readonly Dictionary<CubemapId, CubemapProbe> s_CubemapCache = new Dictionary<CubemapId, CubemapProbe>();
+        private static readonly HashSet<CubemapId> s_UnreadableCubemapWarnings = new HashSet<CubemapId>();
 
         /// <summary>
         /// Per-face integration grid used to project a cubemap into a probe. A Fibonacci sphere is plenty for the
@@ -212,7 +217,11 @@ namespace EAStudio.Core.RenderFeature.Sky
                 return false;
             }
 
-            int id = cubemap.GetInstanceID();
+#if UNITY_6000_3_OR_NEWER
+            var id = cubemap.GetEntityId();
+#else
+            var id = cubemap.GetInstanceID();
+#endif
             if (s_CubemapCache.TryGetValue(id, out var cached) && cached.decodeInstructions == decodeInstructions)
             {
                 sh = cached.probe;

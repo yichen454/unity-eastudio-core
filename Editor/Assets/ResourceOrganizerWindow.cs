@@ -17,7 +17,7 @@ namespace EAStudio.Core.Editor
         [Header("Mode")]
         public bool dryRun = true;
 
-        private readonly HashSet<string> processedRenderers = new HashSet<string>();
+        private readonly HashSet<GameObject> processedRenderers = new HashSet<GameObject>();
         private readonly HashSet<string> movedAssets = new HashSet<string>();
 
         private Vector2 scroll;
@@ -128,11 +128,8 @@ namespace EAStudio.Core.Editor
             {
                 if (r == null) continue;
 
-                string rendererKey = r.gameObject.GetInstanceID().ToString();
-                if (processedRenderers.Contains(rendererKey))
+                if (!processedRenderers.Add(r.gameObject))
                     continue;
-
-                processedRenderers.Add(rendererKey);
 
                 string modelName = GetModelName(r);
                 string modelFolder = $"{goFolder}/{modelName}";

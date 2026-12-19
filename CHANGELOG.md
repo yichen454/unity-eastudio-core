@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.12] - 2026-12-19
+
+### Fixed
+- 修复 Unity 6.7 中天空、草地、地形烘焙、光照分析和资源整理工具调用旧版对象 ID 接口导致的编译错误。按 Unity 版本适配 Cubemap 缓存、地形资源变更事件和资源打开回调。
+- 光照分析改用 `GetStaticEditorFlags` 检查 `ContributeGI`，避免 Unity 6.7 自动升级脚本后导致 Unity 6.3 编译失败。
+
+### Validation
+- Unity 6000.7.0f1 和 6000.3.10f1 的 Runtime、Editor 和 Android Player 脚本编译通过。在 6000.7.0f1 中验证了地形变更通知、Cubemap 缓存、反射探针定位和渲染器去重。
+
 ## [1.4.11] - 2026-12-17
 
 ### Added

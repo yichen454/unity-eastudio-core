@@ -63,7 +63,7 @@ namespace EAStudio.Core.RenderFeature.Sky
             unchecked
             {
                 int hash = base.GetParameterHashCode();
-                hash = hash * 31 + (hdriSky.value != null ? hdriSky.value.GetInstanceID() : 0);
+                hash = hash * 31 + (hdriSky.value != null ? hdriSky.value.GetHashCode() : 0);
                 hash = hash * 31 + hdriSky.overrideState.GetHashCode();
                 hash = hash * 31 + rotation.value.GetHashCode();
                 hash = hash * 31 + rotation.overrideState.GetHashCode();

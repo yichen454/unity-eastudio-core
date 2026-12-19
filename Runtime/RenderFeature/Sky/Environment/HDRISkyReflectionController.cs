@@ -25,6 +25,10 @@ namespace EAStudio.Core.RenderFeature.Sky
         private Material m_PreviousSkybox;
         private Camera m_CaptureCamera;
         private static Camera s_RenderingCamera;
+#if UNITY_6000_7_OR_NEWER
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
+        private static int s_NextProbeIndex;
         private bool m_Warned;
 
         public Texture ReflectionTexture => m_Published;
@@ -109,7 +113,7 @@ namespace EAStudio.Core.RenderFeature.Sky
             var owner = new GameObject("HDRI Sky Reflection Capture") { hideFlags = HideFlags.HideAndDontSave };
             // A remote, tiny influence volume keeps the capture probe out of scene lighting.
             // The per-instance position also identifies its native camera, for which Unity exposes no owner API.
-            owner.transform.position = new Vector3(owner.GetInstanceID(), -1000000f, -1000000f);
+            owner.transform.position = new Vector3(++s_NextProbeIndex, -1000000f, -1000000f);
             m_Probe = owner.AddComponent<ReflectionProbe>();
             m_Probe.mode = ReflectionProbeMode.Realtime;
             m_Probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
