@@ -48,7 +48,7 @@ namespace EAStudio.Core.RenderFeature.Sky
     /// the ground-projected Cloud Shadows group) are deliberately not declared rather than shipped as
     /// dead controls.
     /// </remarks>
-    [Serializable, VolumeComponentMenu("EAStudio/Sky/Cloud Layer")]
+    [Serializable, VolumeComponentMenu("EAStudio/Sky/Background Clouds")]
     [MovedFrom(true, "EAStudio.Core.RenderFeature.Sky", "EAStudio.Core.Runtime", "CloudSettings")]
     public class CloudLayer : VolumeComponent
     {

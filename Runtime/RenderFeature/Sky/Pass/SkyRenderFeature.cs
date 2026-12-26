@@ -82,7 +82,7 @@ namespace EAStudio.Core.RenderFeature.Sky
             // HDRP derives cloud activation from VisualEnvironment.CloudType alone: the profile's own
             // ALL/NONE and active toggles are what let an artist disable the deck, so there is no second
             // per-component switch to keep in sync.
-            bool hasActiveClouds = cloudLayer != null;
+            bool hasActiveClouds = cloudLayer != null && cloudLayer.active;
 
             EnsureShaders();
             SkyEnvironmentSync.SetShaderOverrides(m_Shaders?.hdriSkyShader, m_Shaders?.proceduralSkyShader);

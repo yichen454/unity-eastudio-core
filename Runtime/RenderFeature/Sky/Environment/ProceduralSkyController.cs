@@ -261,7 +261,7 @@ namespace EAStudio.Core.RenderFeature.Sky
                 hash = hash * 31 + ((int)ambientMode).GetHashCode();
                 hash = hash * 31 + (hasClouds ? 1 : 0);
 
-                if (hash == m_LastStateHash)
+                if (ambientMode == SkyAmbientMode.Static && hash == m_LastStateHash)
                     return;
 
                 m_LastStateHash = hash;
@@ -273,8 +273,7 @@ namespace EAStudio.Core.RenderFeature.Sky
 
             // Ambient probe: project the very same dome model the shader renders, so the scene is lit by the sky the
             // player actually sees. skyBrightness and exposure are part of that model and therefore already folded in.
-            // lightingMultiplier is deliberately NOT folded in here: RenderSettings.ambientIntensity already scales a
-            // Skybox ambient probe, so applying it on both would square the multiplier.
+            // HDRP stores the final diffuse probe in Custom mode. Fold the user multiplier into the probe once.
             ProceduralSkyRadiance dome = new ProceduralSkyRadiance
             {
                 sunDirection = sunDir,
@@ -322,9 +321,9 @@ namespace EAStudio.Core.RenderFeature.Sky
                 }
             }
 
-            RenderSettings.ambientMode = AmbientMode.Skybox;
-            RenderSettings.ambientProbe = baseSH;
-            RenderSettings.ambientIntensity = lightingMultiplier;
+            RenderSettings.ambientMode = AmbientMode.Custom;
+            RenderSettings.ambientProbe = SphericalHarmonicsUtils.Scale(baseSH, lightingMultiplier);
+            RenderSettings.ambientIntensity = 1.0f;
 
 
         }

@@ -13,8 +13,10 @@ namespace EAStudio.Core.RenderFeature.Sky
 
     public enum SkyAmbientMode
     {
-        Realtime = 0,
-        OnChanged = 1,
+        /// <summary>Use the currently displayed sky and refresh the ambient probe when sky state changes.</summary>
+        Dynamic = 0,
+        /// <summary>Keep the current probe until the evaluated sky state changes.</summary>
+        Static = 1,
         Off = 2
     }
 
@@ -22,6 +24,9 @@ namespace EAStudio.Core.RenderFeature.Sky
     {
         None = 0,
         CloudLayer = 1,
+
+        // Kept for serialized profile compatibility. It is intentionally not exposed by the editor.
+        [Obsolete("Volumetric clouds are represented by the Volumetric Clouds placeholder component.")]
         Volumetric = 2
     }
 
@@ -50,14 +55,14 @@ namespace EAStudio.Core.RenderFeature.Sky
         public SkyTypeParameter skyType = new SkyTypeParameter(SkyType.HDRI);
 
         [Header("环境光照 (Environment Lighting)")]
-        [Tooltip("环境光探针 (SH 球谐) 评估模式：Realtime(实时每帧同步)、OnChanged(参数变化时更新)、Off(关闭)。")]
-        public SkyAmbientModeParameter skyAmbientMode = new SkyAmbientModeParameter(SkyAmbientMode.Realtime);
+        [Tooltip("Ambient probe mode: Dynamic follows the displayed sky, Static updates when sky state changes, or Off to disable updates.")]
+        public SkyAmbientModeParameter skyAmbientMode = new SkyAmbientModeParameter(SkyAmbientMode.Dynamic);
 
         [Tooltip("环境光照（漫反射球谐 / Ambient SH）线性强度倍率，对标 Lighting 窗口中的 Environment Lighting -> Intensity Multiplier。")]
         public MinFloatParameter lightingMultiplier = new MinFloatParameter(1f, 0f);
 
-        [Header("云层系统 (Clouds)")]
-        [Tooltip("云层渲染技术：None(关闭)、CloudLayer(分层云 / Cloud Layer)。")]
+        [Header("Background Clouds")]
+        [Tooltip("Specifies the type of background cloud used by this Volume.")]
         public CloudTypeParameter cloudType = new CloudTypeParameter(CloudType.None);
     }
 }

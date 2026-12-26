@@ -120,7 +120,7 @@ namespace EAStudio.Core.RenderFeature.Sky
                         Time.realtimeSinceStartupAsDouble);
                 }
 
-                if (hash == m_LastStateHash)
+                if (ambientMode == SkyAmbientMode.Static && hash == m_LastStateHash)
                     return;
 
                 m_LastStateHash = hash;
@@ -143,17 +143,16 @@ namespace EAStudio.Core.RenderFeature.Sky
                 // Rebuild in probe space what the skybox shader puts on screen: rotate by -_Rotation (the shader samples
                 // the cubemap along R_y(+_Rotation)), then apply the tint and the gamma-decoded exposure. The probe has
                 // to carry the same numbers as the visible sky or the scene is lit by a sky that is not there.
-                // lightingMultiplier is deliberately NOT folded in: RenderSettings.ambientIntensity already scales a
-                // Skybox ambient probe, so applying it here as well would square it.
+                // HDRP stores the final diffuse probe in Custom mode. Fold the user multiplier into the probe once.
                 SphericalHarmonicsL2 finalSH = SphericalHarmonicsUtils.Scale(
                     SphericalHarmonicsUtils.RotateY(blendedBaseSH, -rotation),
-                    SkyTintFactor(tint) * SphericalHarmonicsUtils.DecodeGamma(exposure));
+                    SkyTintFactor(tint) * SphericalHarmonicsUtils.DecodeGamma(exposure) * lightingMultiplier);
 
-                RenderSettings.ambientMode = AmbientMode.Skybox;
+                RenderSettings.ambientMode = AmbientMode.Custom;
                 RenderSettings.ambientProbe = finalSH;
             }
 
-            RenderSettings.ambientIntensity = lightingMultiplier;
+            RenderSettings.ambientIntensity = 1.0f;
         }
 
         /// <summary>
