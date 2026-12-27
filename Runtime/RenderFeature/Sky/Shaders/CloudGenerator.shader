@@ -51,12 +51,6 @@ Shader "Hidden/EAStudio/CloudGenerator"
                 float _CloudDeckThickness;
             CBUFFER_END
 
-            // Width of the deck's day/night terminator, as a rate in sin(elevation). The deck's own horizon is
-            // a hard line in reality, but a 2D layer has no vertical extent to soften it, so the ramp is spread
-            // over roughly one degree of sun elevation; HDRP uses a far tighter band because its shell is a
-            // volume. Without any spread the whole deck pops on or off within a frame of the sun crossing.
-            static const float kSunHorizonSoftness = 50.0;
-
             // HDRP caps the light's in-slab distance at 500 m so a grazing sun cannot saturate the march.
             static const float kMaxLightPath = 500.0;
 
@@ -96,15 +90,17 @@ Shader "Hidden/EAStudio/CloudGenerator"
             // rows are the smooth grazing-angle haze band and its detail grows toward the bottom, which is
             // the signature of a map read upward from the skyline. Inverting this puts the deck overhead
             // upside down, so the ordering is load-bearing, not cosmetic.
-            // A hemisphere map has no second hemisphere to read: its lower half is the upper one mirrored,
-            // which is the only mapping that stays continuous through the horizon. When the layer is allowed
-            // below the skyline that mirrored half is what gets drawn there.
+            // HDRP uses a full lat-long mapping when the layer is allowed below the skyline. Do not mirror the
+            // lower hemisphere because that changes the channel pattern below the horizon and breaks parity with
+            // the CloudLayer baker.
             float2 DirectionToCloudUV(float3 deckDir)
             {
-                float2 uv;
-                uv.x = atan2(deckDir.x, deckDir.z) * kInvTwoPi + 0.5;
-                float elevation = asin(clamp(deckDir.y, -1.0, 1.0)) * kInvHalfPi;
-                uv.y = _CloudUpperHemisphereOnly > 0.5 ? saturate(elevation) : abs(elevation);
+                float2 uv = float2(
+                    atan2(deckDir.x, deckDir.z) * kInvTwoPi + 0.5,
+                    asin(clamp(deckDir.y, -1.0, 1.0)) * (1.0 / PI) + 0.5);
+                // HDRP's baked upper-hemisphere texture stores elevation 0..1 in its half-height target.
+                // A full-height map uses the regular 0..1 lat-long coordinate for both hemispheres.
+                uv.y = _CloudUpperHemisphereOnly > 0.5 ? saturate((uv.y - 0.5) * 2.0) : uv.y;
                 return uv;
             }
 
@@ -300,8 +296,9 @@ Shader "Hidden/EAStudio/CloudGenerator"
                 // ComputeCosineOfHorizonAngle evaluated at the deck's radius). Gating on the observer's horizon
                 // instead extinguishes the deck the moment the sun touches the skyline, which is what made dusk
                 // read as black silhouettes. Both bodies share the gate: a 2D layer has one terminator.
-                float sunVisibility = saturate((_SunDirection.y - _CloudSunHorizonCos) * kSunHorizonSoftness);
-                float moonVisibility = saturate((_MoonDirection.y - _CloudSunHorizonCos) * kSunHorizonSoftness);
+                // Match HDRP's cloud-shell penumbra width instead of using the observer's horizon.
+                float sunVisibility = smoothstep(_CloudSunHorizonCos, _CloudSunHorizonCos + 0.0019, _SunDirection.y);
+                float moonVisibility = smoothstep(_CloudSunHorizonCos, _CloudSunHorizonCos + 0.0019, _MoonDirection.y);
                 // The deck is lit by the same physical celestial radiance the dome binds, so the day/night
                 // ramp, sunset warming and moonlit cloud tops stay consistent with the visible sky. HDRP
                 // samples its ambient probe straight down: a cloud base is lit by whatever is below it.
@@ -332,6 +329,8 @@ Shader "Hidden/EAStudio/CloudGenerator"
                 // density and once as the slab thickness. Because `deckRange` grows from 800 m overhead to
                 // 29 km at the skyline, a grazed deck turns solid while an overhead one stays translucent --
                 // the vertical density gradient a shell has and a flat card cannot.
+                // HDRP applies the weighted cloud-map opacity to both the local extinction and the traversed
+                // slab length. This preserves the same channel response as its cloud texture baker.
                 float viewOpticalDepth = 0.1 * sigmaT * deckRange * coverage * coverage;
                 float transmittance = exp(-viewOpticalDepth);
                 float scatterAmount = 1.0 - transmittance;

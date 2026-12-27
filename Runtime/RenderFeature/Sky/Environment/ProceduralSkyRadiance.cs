@@ -143,7 +143,7 @@ namespace EAStudio.Core.RenderFeature.Sky
 
             float costh = Vector3.Dot(rayDir, lightDir);
             float phaseR = PhaseRayleigh(costh);
-            float phaseM = PhaseM(costh, 0.88f) * SmoothStep(-0.35f, -0.2f, rayDir.y);
+            float phaseM = PhaseM(costh, 0.88f) * MieHorizonWeight(rayDir.y, lightDir.y);
 
             float forwardMie = 1f + (phaseM - 1f) * sunBrightnessValue;
             float nightPhase = kNightLight * phaseR;
@@ -156,6 +156,13 @@ namespace EAStudio.Core.RenderFeature.Sky
             Vector3 scattering = Vector3.Scale(mie, MieTerm(opticalDepth, densityM))
                 + Vector3.Scale(rayleigh, RayleighTerm(opticalDepth, densityR));
             scattering *= skyBrightnessValue;
+
+            // PhysicallyBasedSky retains a weak warm aerial veil across the dome at sunrise and sunset.
+            // Add the same low-sun contribution here so the upper sky does not stay blue while the clouds
+            // have already turned yellow. The small scale keeps noon unchanged and avoids flattening detail.
+            float lowSunWarmth = 1f - SmoothStep(0.05f, 0.35f, Mathf.Max(lightDir.y, 0f));
+            scattering += Vector3.Scale(lightColor, new Vector3(1f, 1.25f, 0.42f))
+                * (0.10f * lowSunWarmth * skyBrightnessValue);
 
             if (!hasNightSkyMap)
                 scattering += nightSkyColorLinear * SmoothStep(0.1f, -0.33f, adjLightY);
@@ -349,6 +356,33 @@ namespace EAStudio.Core.RenderFeature.Sky
                 kOzoneMultiplier * Mathf.Max(ozoneAbsorption, 0f));
         }
 
+        /// <summary>
+        /// Evaluates sunlight attenuation at the bottom of a CloudLayer shell. The shell has its own horizon,
+        /// so using ground-level transmittance makes the clouds lose their warm rim too early at sunrise and sunset.
+        /// </summary>
+        public static Vector3 SunTransmittanceAtAltitude(Vector3 lightDir, float altitude, float atmosphereThickness,
+            float aerosolHaze, float ozoneAbsorption)
+        {
+            Vector3 dir = lightDir;
+            float lengthSq = dir.sqrMagnitude;
+            dir = lengthSq < 0.001f ? Vector3.up : dir * (1f / Mathf.Sqrt(lengthSq));
+
+            float radius = kPlanetRadius + Mathf.Max(0f, altitude);
+            float horizonCos = -Mathf.Sqrt(Mathf.Max(0f, 1f - (kPlanetRadius / radius) * (kPlanetRadius / radius)));
+            if (dir.y < horizonCos)
+                return Vector3.zero;
+
+            float elevation01 = Mathf.Clamp01((dir.y - horizonCos) / Mathf.Max(1e-4f, 1f - horizonCos));
+            float airMass = Mathf.Lerp(3.0f, 0.65f, Mathf.Sqrt(elevation01));
+            float altitudeDensity = Mathf.Exp(-Mathf.Max(0f, altitude) / 8000f);
+            Vector3 adjusted = new Vector3(dir.x, AdjustedLightY(dir), dir.z);
+            return AtmosphereTransmittance(adjusted,
+                Mathf.Max(atmosphereThickness, 0f),
+                Mathf.Max(aerosolHaze, 0f),
+                airMass * altitudeDensity,
+                kOzoneMultiplier * Mathf.Max(ozoneAbsorption, 0f));
+        }
+
         private static Vector3 NormalizeRay(Vector3 rayDir)
         {
             float length = rayDir.magnitude;
@@ -436,6 +470,15 @@ namespace EAStudio.Core.RenderFeature.Sky
             float oneMinus = 1f - k * costh;
             float b = 12.57f * oneMinus * oneMinus;
             return a / Mathf.Max(b, 1e-4f);
+        }
+
+        private static float MieHorizonWeight(float viewY, float sunY)
+        {
+            float viewWeight = 0.15f + 0.85f * SmoothStep(0.65f, -0.05f, viewY);
+            // HDRP keeps a warm aerosol veil in the upper sky while the sun is near the horizon.
+            // Increase only the low-sun floor so midday retains the blue Rayleigh dome.
+            float lowSun = 1f - SmoothStep(0.05f, 0.35f, Mathf.Max(sunY, 0f));
+            return Mathf.Lerp(viewWeight, Mathf.Max(viewWeight, 0.38f), lowSun);
         }
 
         private static Vector3 RayleighTerm(float opticalDepth, float densityR)

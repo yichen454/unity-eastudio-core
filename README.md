@@ -42,6 +42,8 @@ EAStudio 核心基础库与通用工具包，提供 URP 自定义渲染特性、
   - **地形树转实体 GameObject (`TerrainTreeConverterWindow`)**：将 TerrainData 原生树批量实例化为独立 GameObject，并自动配置 Occludee Static。
 - **贴图 (`Tools/EAStudio/贴图/`)**：
   - **贴图编辑器 (`TextureEditorWindow`)**：基于 GPU Compute Shader 实现的极速贴图处理工具，支持 **RGBA 通道合并**（MaskMap 生成）与 **程序化多类型噪声图生成**（Perlin / Simplex / Worley / White / FBm / Turbulence）。
+- **天空 (`Tools/EAStudio/Sky/`)**：
+  - **云层图生成器 (`CloudMapGeneratorWindow`)**：按 Sky 运行时方向到 UV 的反向采样流程生成适用于 `CloudLayer` 的 2:1 上半球横向无缝经纬云图，纹理底部对应地平线、顶部对应天顶，导出贴图使用 U Repeat、V Clamp 以避免天顶回卷，支持 Perlin、Billow 和 Cellular 噪声、随机种子、参考云图混合、Clear / Fair Weather / Overcast / Storm / Cirrus 天气预设、PNG 导出及将生成结果和云层参数应用到选中的 `VolumeProfile`。
 - **着色器 (`Tools/EAStudio/Shader/`)**：
   - **场景着色器分析器 (`SceneShaderAnalyzerWindow`)**：针对当前场景的全量 Shader、材质关键字与渲染变体分析工具。
     - **全量扫描边界**：无缝扫描场景所有可见/未激活 `Renderer`（Mesh/SkinnedMesh/Particle/Trail/Line/Sprite）、`Terrain`、UI `Graphic`、场景后处理 `Volume` 以及环境天空盒（`RenderSettings.skybox`）。

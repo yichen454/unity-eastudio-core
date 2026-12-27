@@ -39,6 +39,11 @@ namespace EAStudio.Core.RenderFeature.Sky
         /// </summary>
         private const float k_PlanetRadiusMeters = 6371000f;
 
+        // Keep the cloud direct-light source in the same physical range as the procedural sky.
+        // The directional light is an object-lighting control and intentionally fades at dusk, while
+        // atmospheric scattering keeps a constant solar irradiance and applies spectral transmittance.
+        private const float k_CloudSolarIrradiance = 3f;
+
         private static readonly int s_CloudTextureID = Shader.PropertyToID("_CloudTexture");
 
         private static readonly int s_CloudMapID = Shader.PropertyToID("_CloudMap");
@@ -147,7 +152,10 @@ namespace EAStudio.Core.RenderFeature.Sky
             TimeOfDay tod = TimeOfDay.Instance;
             Vector3 sunDir = tod != null ? tod.CurrentSunDirection : Vector3.up;
             Vector3 moonDir = tod != null ? tod.CurrentMoonDirection : Vector3.down;
-            Color sunColor = tod != null ? tod.CurrentSunRadiance : Color.white;
+            // Keep the source spectrum neutral here. The atmosphere's chromatic transmittance supplies the
+            // sunrise/sunset warmth, while feeding the animated light gradient into this term would redden
+            // the clouds a second time and make the horizon oversaturated.
+            Color sunColor = Color.white * k_CloudSolarIrradiance;
             Color moonColor = tod != null ? tod.CurrentMoonRadiance : Color.black;
 
             // The deck sits inside the atmosphere, so its light is sunlight that has already crossed the whole
@@ -160,7 +168,8 @@ namespace EAStudio.Core.RenderFeature.Sky
             // deck identically. Under an HDRI sky there is no atmosphere to evaluate, so the light passes through
             // untouched, matching HDRP, which only attenuates under PhysicallyBasedSky.
             Vector3 sunTransmittance = proceduralSky != null
-                ? ProceduralSkyRadiance.SunTransmittance(sunDir, proceduralSky.atmosphereThickness.value,
+                ? ProceduralSkyRadiance.SunTransmittanceAtAltitude(sunDir, cloudLayer.altitude.value,
+                                                         proceduralSky.atmosphereThickness.value,
                                                          proceduralSky.aerosolHaze.value, proceduralSky.ozoneAbsorption.value)
                 : Vector3.one;
             sunColor = new Color(sunColor.r * sunTransmittance.x, sunColor.g * sunTransmittance.y,
@@ -194,8 +203,7 @@ namespace EAStudio.Core.RenderFeature.Sky
             // by the sky it is hiding. The probe here is the one ProceduralSkyController bakes each frame, so
             // the cloud shadow side tracks the sky instead of sitting at a hardcoded grey.
             Color ambientDown = EvaluateAmbientDown();
-            mat.SetColor(s_AmbientColorID, new Color(ambientDown.r * sunTransmittance.x, ambientDown.g * sunTransmittance.y,
-                                                     ambientDown.b * sunTransmittance.z, ambientDown.a));
+            mat.SetColor(s_AmbientColorID, ambientDown);
             mat.SetFloat(s_MapTileSizeID, k_CloudMapTileSizeMeters);
             mat.SetFloat(s_UpperHemisphereOnlyID, cloudLayer.upperHemisphereOnly.value ? 1f : 0f);
             // Cosine of the deck's horizon dip. Negative, because the deck can see slightly below the

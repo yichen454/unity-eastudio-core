@@ -286,6 +286,18 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 return a / max(b, 1e-4);
             }
 
+            // HDRP's aerosol phase is present throughout the atmosphere. The old horizon-only gate removed
+            // almost all Mie scattering from the upper sky, which flattened the warm band at sunrise and sunset.
+            // Keep a small amount overhead and concentrate the remainder toward the horizon.
+            float MieHorizonWeight(float viewY, float sunY)
+            {
+                float viewWeight = 0.15 + 0.85 * smoothstep(0.65, -0.05, viewY);
+                // HDRP keeps a warm aerosol veil in the upper sky while the sun is near the horizon.
+                // Increase only the low-sun floor so midday retains the blue Rayleigh dome.
+                float lowSun = 1.0 - smoothstep(0.05, 0.35, max(sunY, 0.0));
+                return lerp(viewWeight, max(viewWeight, 0.38), lowSun);
+            }
+
             void GetRayleighMie(float opticalDepth, float densityR, float densityM, out float3 R, out float3 M)
             {
                 R = (1.0 - exp(-opticalDepth * densityR * C_RAYLEIGH / RAYLEIGH_MAX_LUM)) * RAYLEIGH_MAX_LUM;
@@ -381,7 +393,7 @@ Shader "Skybox/EAStudio/ProceduralSky"
 
                 float costh = dot(o_rayDir, lightDir);
                 float phaseR = PhaseRayleigh(costh);
-                float phaseM = PhaseM(costh, 0.88) * smoothstep(-0.35, -0.2, o_rayDir.y);
+                float phaseM = PhaseM(costh, 0.88) * MieHorizonWeight(o_rayDir.y, lightDir.y);
 
                 float sunBrightness = max(_SunBrightness, 0.0);
                 float skyBrightness = max(_SkyBrightness, 0.0);
@@ -392,6 +404,12 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 float3 rayleigh = (phaseR + phaseR * M_FAKE_MS) * lightColor + NIGHT_LIGHT * phaseR;
                 float3 mie = ((forwardMie + phaseR * M_FAKE_MS) * lightColor * sunBrightness + NIGHT_LIGHT * phaseR) * M_MIE;
                 float3 scattering = (mie * M + rayleigh * R) * skyBrightness;
+
+                // PhysicallyBasedSky retains a weak warm aerial veil across the dome at sunrise and sunset.
+                // Add the same low-sun contribution here so the upper sky does not stay blue while the clouds
+                // have already turned yellow. The small scale keeps noon unchanged and avoids flattening detail.
+                float lowSunWarmth = 1.0 - smoothstep(0.05, 0.35, max(lightDir.y, 0.0));
+                scattering += lightColor * float3(1.0, 1.25, 0.42) * (0.10 * lowSunWarmth) * skyBrightness;
 
                 // Night sky transition: fades in as sun descends below horizon
                 float nightWeight = smoothstep(0.04, -0.20, adjLightY);
