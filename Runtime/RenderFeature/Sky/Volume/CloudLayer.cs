@@ -82,7 +82,7 @@ namespace EAStudio.Core.RenderFeature.Sky
 
         [InspectorName("Fade")]
         [Tooltip("Width of the band above the horizon over which the cloud layer dissolves into the sky, in degrees of elevation. The deck is never drawn below the horizon; 0 gives it a hard edge.")]
-        public ClampedFloatParameter horizonFade = new ClampedFloatParameter(5.0f, 0.0f, 45.0f);
+        public ClampedFloatParameter horizonFade = new ClampedFloatParameter(8.0f, 0.0f, 45.0f);
 
         [Tooltip("Sets the rotation of the clouds (in degrees).")]
         public ClampedFloatParameter rotation = new ClampedFloatParameter(0.0f, 0.0f, 360.0f);

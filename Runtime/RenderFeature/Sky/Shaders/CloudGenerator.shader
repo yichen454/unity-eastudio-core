@@ -44,6 +44,7 @@ Shader "Hidden/EAStudio/CloudGenerator"
                 float _CloudRaymarchingDensity;
                 float _CloudAmbientProbeDimmer;
                 half4 _CloudAmbientColor;
+                half4 _CloudDuskFillColor;
                 float _CloudMapTileSize;
                 float _CloudUpperHemisphereOnly;
                 float _CloudSunHorizonCos;
@@ -161,11 +162,6 @@ Shader "Hidden/EAStudio/CloudGenerator"
             }
 
             // Optical depth of the deck along one light direction, in HDRP's units (metres of extinction).
-            // Each body needs its own march. HDRP only ever has the sun, but this layer also carries a moon,
-            // and letting the moon reuse the sun's path is not a small approximation: once the sun drops
-            // below the deck's horizon the sun ray finds no cloud to extinguish, so the moon term loses its
-            // `exp(-opticalDepth)` entirely and every texel inside the moon's phase lobe comes out at the
-            // same brightness -- a uniformly lit sheet with no cloud shape in it.
             float CloudLightOpticalDepth(float3 samplePos, float3 lightDir, float sigmaT,
                                          float mipLevel, float4 channelWeights,
                                          float cosYaw, float sinYaw, float windScroll)
@@ -302,7 +298,7 @@ Shader "Hidden/EAStudio/CloudGenerator"
                 // The deck is lit by the same physical celestial radiance the dome binds, so the day/night
                 // ramp, sunset warming and moonlit cloud tops stay consistent with the visible sky. HDRP
                 // samples its ambient probe straight down: a cloud base is lit by whatever is below it.
-                half3 ambientLight = _CloudAmbientColor.rgb * _CloudAmbientProbeDimmer;
+                half3 ambientLight = (_CloudAmbientColor.rgb + _CloudDuskFillColor.rgb) * _CloudAmbientProbeDimmer;
                 float globalCoverage = _CloudOpacity * horizonFade;
 
                 half3 color;
@@ -312,8 +308,8 @@ Shader "Hidden/EAStudio/CloudGenerator"
                     // Lighting off: HDRP bakes the raw map value instead, so the deck is a flat, unlit grey
                     // that only the light color and the ambient probe shape.
                     float flatCoverage = coverage * globalCoverage;
-                    half3 flatLight = (_CloudSunColor.rgb * sunVisibility + _CloudMoonColor.rgb * (moonVisibility * 0.8)
-                                     + ambientLight) * _CloudTint.rgb * _CloudExposure;
+                    half3 flatLight = (_CloudSunColor.rgb * sunVisibility + _CloudMoonColor.rgb * moonVisibility + ambientLight)
+                                    * _CloudTint.rgb * _CloudExposure;
                     return half4(flatLight * flatCoverage, flatCoverage);
                 }
 
@@ -344,17 +340,27 @@ Shader "Hidden/EAStudio/CloudGenerator"
                 float3 samplePos = rayDir * (deckRangeStart + 0.5 * (1.0 - coverage) * deckRange);
                 // Only the bodies above the deck's horizon are marched. A body that is gated off contributes
                 // nothing, and its march would be wasted work on a path that leaves the shell immediately.
-                float sunOpticalDepth = sunVisibility > 0.0
-                    ? CloudLightOpticalDepth(samplePos, _SunDirection.xyz, sigmaT, mipLevel, channelWeights, cosYaw, sinYaw, windScroll)
-                    : 0.0;
-                float moonOpticalDepth = moonVisibility > 0.0
-                    ? CloudLightOpticalDepth(samplePos, _MoonDirection.xyz, sigmaT, mipLevel, channelWeights, cosYaw, sinYaw, windScroll)
-                    : 0.0;
+                float sunOpticalDepth = 0.0;
+                float moonOpticalDepth = 0.0;
+                // The reduced moon extension still needs the same directional extinction as the sun. Without
+                // this march its phase term only scales the whole map and night clouds lose their depth. Reuse
+                // the single light march per pixel so the night fix does not add cost during daytime.
+                if (sunVisibility > 0.0)
+                {
+                    sunOpticalDepth = CloudLightOpticalDepth(samplePos, _SunDirection.xyz, sigmaT, mipLevel,
+                        channelWeights, cosYaw, sinYaw, windScroll);
+                }
+                else if (moonVisibility > 0.0 && max(max(_CloudMoonColor.r, _CloudMoonColor.g), _CloudMoonColor.b) > 1e-4)
+                {
+                    moonOpticalDepth = CloudLightOpticalDepth(samplePos, _MoonDirection.xyz, sigmaT, mipLevel,
+                        channelWeights, cosYaw, sinYaw, windScroll);
+                }
 
                 // HDRP applies the tint and the exposure to the direct term only; the ambient probe is left
                 // alone because it is already the radiance the sky hands back.
                 half3 directLight = _CloudSunColor.rgb * sunVisibility * CloudLuminance(sunCos, sunOpticalDepth)
-                                  + _CloudMoonColor.rgb * (moonVisibility * 0.8) * CloudLuminance(dot(rayDir, _MoonDirection.xyz), moonOpticalDepth);
+                                  + _CloudMoonColor.rgb * moonVisibility
+                                    * CloudLuminance(dot(rayDir, _MoonDirection.xyz), moonOpticalDepth);
                 directLight *= _CloudTint.rgb * _CloudExposure;
 
                 // Premultiplied output consumed by the skybox composite: rgb = inscatter, a = opacity.

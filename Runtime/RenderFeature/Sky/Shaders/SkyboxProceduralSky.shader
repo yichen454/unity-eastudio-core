@@ -268,9 +268,10 @@ Shader "Skybox/EAStudio/ProceduralSky"
 
                 // Expansive, multi-layer atmospheric moonlight halo
                 float haloIntensity = _MoonParams.w;
-                float wideHalo = pow(eyeCos, 16.0) * 0.20;
-                float midHalo = pow(eyeCos, 60.0) * 0.35;
-                float innerHalo = pow(eyeCos, 200.0) * 0.45;
+                float safeEyeCos = max(eyeCos, 0.0);
+                float wideHalo = pow(safeEyeCos, 16.0) * 0.20;
+                float midHalo = pow(safeEyeCos, 60.0) * 0.35;
+                float innerHalo = pow(safeEyeCos, 200.0) * 0.45;
                 float moonHalo = (wideHalo + midHalo + innerHalo) * haloIntensity;
                 float3 haloColor = moonHalo * _MoonColor.rgb * (1.0 - moonMask * 0.85);
 
@@ -291,11 +292,12 @@ Shader "Skybox/EAStudio/ProceduralSky"
             // Keep a small amount overhead and concentrate the remainder toward the horizon.
             float MieHorizonWeight(float viewY, float sunY)
             {
-                float viewWeight = 0.15 + 0.85 * smoothstep(0.65, -0.05, viewY);
-                // HDRP keeps a warm aerosol veil in the upper sky while the sun is near the horizon.
-                // Increase only the low-sun floor so midday retains the blue Rayleigh dome.
-                float lowSun = 1.0 - smoothstep(0.05, 0.35, max(sunY, 0.0));
-                return lerp(viewWeight, max(viewWeight, 0.38), lowSun);
+                float viewWeight = 0.12 + 0.88 * smoothstep(0.65, -0.05, viewY);
+                // Keep the low-sun aerosol veil tied to the lower sky. Raising the Mie floor over the whole
+                // hemisphere makes the zenith grey at sunset, unlike HDRP's horizon-weighted aerosol layer.
+                float lowSun = 1.0 - smoothstep(0.02, 0.35, max(sunY, 0.0));
+                float lowerSky = 1.0 - smoothstep(0.05, 0.55, max(viewY, 0.0));
+                return saturate(viewWeight + 0.20 * lowSun * lowerSky);
             }
 
             void GetRayleighMie(float opticalDepth, float densityR, float densityM, out float3 R, out float3 M)
@@ -307,10 +309,67 @@ Shader "Skybox/EAStudio/ProceduralSky"
             // Lifted elevation of a celestial body, used for the night transition and for the atmospheric
             // transmittance. Below the horizon the raw elevation is lifted so the terminator band does not collapse
             // onto the horizon line. Mirrors ProceduralSkyRadiance.AdjustedLightY.
+            float AdjustedLightYScalar(float y)
+            {
+                return clamp(y + saturate(-y + 0.02) * saturate(y + 0.7), -1.0, 1.0);
+            }
+
             float AdjustedLightY(float3 lightDir)
             {
-                float y = lightDir.y;
-                return clamp(y + saturate(-y + 0.02) * saturate(y + 0.7), -1.0, 1.0);
+                return AdjustedLightYScalar(lightDir.y);
+            }
+
+            // Approximate HDRP's altitude-dependent sun optical depth without a LUT or a fragment raymarch.
+            // The multiplier depends only on the light elevation. Using the camera ray's hbias here makes the
+            // same horizon turn darker or lighter as the camera pitches, which is the source of the visible band.
+            float SunAirMass(float lightY)
+            {
+                float aboveHorizon = 1.0 - smoothstep(0.0, 0.6, max(lightY, 0.0));
+                float belowHorizon = saturate(-lightY / 0.35);
+                // Keep the optical path at or above one air mass around the horizon. The old capped curve
+                // reduced extinction exactly where HDRP's sky-view LUT starts to redden, making dusk snap late.
+                return 0.52 + 0.75 * aboveHorizon + 1.10 * belowHorizon;
+            }
+
+            // Low-sun multiple scattering is represented by one smooth horizon term. HDRP obtains this from its
+            // sky-view LUT. The analytic approximation keeps the warm band at sunset while adding only a handful of
+            // ALU instructions and no extra texture fetches.
+            float TwilightWindow(float sunY)
+            {
+                // A broad dusk window avoids the abrupt red jump between two adjacent TOD samples.
+                // It starts while the sun is still above the horizon and leaves a visible afterglow until roughly
+                // seven degrees below it, where the night ramp takes over.
+                float sunsetOnset = 1.0 - smoothstep(-0.12, 0.55, sunY);
+                float afterglow = smoothstep(-0.75, -0.10, sunY);
+                return sunsetOnset * afterglow;
+            }
+
+            float3 TwilightHorizonInscatter(float3 lightColor, float sunY, float viewY, float skyBrightness)
+            {
+                float twilight = TwilightWindow(sunY);
+                float horizon = 1.0 - smoothstep(0.0, 0.55, max(viewY, 0.0));
+                // HDRP's multiple scattering is visible above the exact horizon. Keep a restrained amount in the
+                // upper dome so the sky does not stay blue while the cloud deck has already turned orange.
+                float viewWeight = lerp(0.05, 1.0, horizon);
+                float colorLerp = saturate(sunY * 2.0 + 0.5);
+                float3 sunsetColor = lerp(float3(1.0, 0.24, 0.055), float3(1.0, 0.66, 0.28), colorLerp);
+                // Keep a small solar-independent floor. HDRP's multiple-scattering LUT retains sunset radiance after
+                // direct transmittance has collapsed, while the old term followed lightColor and became too dark.
+                float warmRadiance = max(lightColor.r, 0.0) * 0.18 + 0.16;
+                return sunsetColor * (warmRadiance * twilight * viewWeight * skyBrightness);
+            }
+
+            float3 TwilightGroundColor(float3 groundColor, float sunY)
+            {
+                float twilight = TwilightWindow(AdjustedLightYScalar(sunY));
+                return lerp(groundColor, float3(0.32, 0.08, 0.02), 0.35 * twilight);
+            }
+
+            float TwilightDomeAttenuation(float twilight, float upperSky)
+            {
+                // Keep the low-sun falloff continuous across elevation. A clamped linear ramp creates a flat dark
+                // plateau over the zenith, which then produces a visible brown-to-purple band in the sky gradient.
+                return exp(-0.90 * twilight * upperSky);
             }
 
             // Direct atmospheric transmittance along a celestial body direction (sun and moon share it).
@@ -346,7 +405,8 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 // Skips 100% of atmospheric scattering, sphere intersections, and texture samples for the ground!
                 if (groundBlend >= 0.999)
                 {
-                    float3 groundBase = _GroundColor.rgb * (saturate(_SunDirection.y * 2.0 + 0.2) * 0.6 + 0.1);
+                    float3 groundBase = TwilightGroundColor(_GroundColor.rgb, _SunDirection.y)
+                        * (saturate(_SunDirection.y * 2.0 + 0.2) * 0.6 + 0.1);
                     float exposure = _Exposure <= 0.001 ? 1.0 : _Exposure;
                     return half4(groundBase * exposure, 1.0);
                 }
@@ -380,7 +440,9 @@ Shader "Skybox/EAStudio/ProceduralSky"
 
                 // Sunset transmission: spectral extinction along the sun direction. This IS the reddening term.
                 float adjLightY = AdjustedLightY(lightDir);
-                float3 sunTransmittance = GetAtmosphereTransmittance(float3(lightDir.x, adjLightY, lightDir.z), thickness, haze, hbias, M_OZONE2 * ozone);
+                float twilightWindow = TwilightWindow(adjLightY);
+                float3 sunTransmittance = GetAtmosphereTransmittance(
+                    float3(lightDir.x, adjLightY, lightDir.z), thickness, haze, SunAirMass(adjLightY), M_OZONE2 * ozone);
 
                 // Scatter source: purely atmospheric — constant solar energy tinted by the spectral transmittance.
                 // Feeding the tinted Light color in here instead would redden and darken the dome twice (once by
@@ -401,15 +463,24 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 // Forward Mie aerosol scattering: scale the intense forward solar glare hotspot by sunBrightness!
                 // When sunBrightness = 0, the bright forward glare spot is completely removed, leaving smooth diffuse sky!
                 float forwardMie = 1.0 + (phaseM - 1.0) * sunBrightness;
-                float3 rayleigh = (phaseR + phaseR * M_FAKE_MS) * lightColor + NIGHT_LIGHT * phaseR;
-                float3 mie = ((forwardMie + phaseR * M_FAKE_MS) * lightColor * sunBrightness + NIGHT_LIGHT * phaseR) * M_MIE;
+                float nightPhase = NIGHT_LIGHT * phaseR * (1.0 - 0.75 * twilightWindow);
+                float3 mie = ((forwardMie + phaseR * M_FAKE_MS) * lightColor * sunBrightness + nightPhase) * M_MIE;
+
+                // HDRP's multiple-scattering LUT keeps the zenith cooler than the direct low-sun beam. Recover a
+                // restrained neutral Rayleigh source only at high view elevations, leaving the orange horizon and
+                // Mie layer untouched. This avoids a uniformly red-brown dome with only a few ALU operations.
+                float upperSky = smoothstep(0.1, 0.8, max(o_rayDir.y, 0.0));
+                float rayleighRecovery = upperSky * twilightWindow * 0.70;
+                float3 rayleighLight = lerp(lightColor, float3(SKY_SOLAR_IRRADIANCE, SKY_SOLAR_IRRADIANCE, SKY_SOLAR_IRRADIANCE), rayleighRecovery);
+                float3 rayleigh = (phaseR + phaseR * M_FAKE_MS) * rayleighLight + nightPhase;
                 float3 scattering = (mie * M + rayleigh * R) * skyBrightness;
 
-                // PhysicallyBasedSky retains a weak warm aerial veil across the dome at sunrise and sunset.
-                // Add the same low-sun contribution here so the upper sky does not stay blue while the clouds
-                // have already turned yellow. The small scale keeps noon unchanged and avoids flattening detail.
-                float lowSunWarmth = 1.0 - smoothstep(0.05, 0.35, max(lightDir.y, 0.0));
-                scattering += lightColor * float3(1.0, 1.25, 0.42) * (0.10 * lowSunWarmth) * skyBrightness;
+                // HDRP's sky-view LUT keeps a soft, warm multiple-scattering band at sunset even after the direct
+                // solar transmittance has become small. Mirror that band analytically for the visible sky and probe.
+                scattering *= TwilightDomeAttenuation(twilightWindow, upperSky);
+                // Keep the low-sun multiple-scattering veil outside the direct-dome attenuation. HDRP's sky-view LUT
+                // suppresses the direct beam overhead while retaining a warm aerial fill across the upper atmosphere.
+                scattering += TwilightHorizonInscatter(lightColor, adjLightY, o_rayDir.y, skyBrightness);
 
                 // Night sky transition: fades in as sun descends below horizon
                 float nightWeight = smoothstep(0.04, -0.20, adjLightY);
@@ -426,7 +497,9 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 }
                 else
                 {
-                    scattering += _NightSkyColor.rgb * smoothstep(0.1, -0.33, adjLightY);
+                    // Match the HDRI branch: once the sun is below the horizon, fade the daytime atmosphere out
+                    // instead of adding the night colour on top of a still-bright blue scattering dome.
+                    scattering = lerp(scattering, _NightSkyColor.rgb, nightWeight);
                 }
 
                 // Planet / ground atmospheric absorption
@@ -451,8 +524,9 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 // the skyline.
                 float3 moonDir = _MoonDirection.xyz;
                 moonDir *= rsqrt(max(dot(moonDir, moonDir), 1e-6));
+                float moonAdjustedY = AdjustedLightY(moonDir);
                 float3 moonTransmittance = GetAtmosphereTransmittance(
-                    float3(moonDir.x, AdjustedLightY(moonDir), moonDir.z), thickness, haze, hbias, M_OZONE2 * ozone);
+                    float3(moonDir.x, moonAdjustedY, moonDir.z), thickness, haze, SunAirMass(moonAdjustedY), M_OZONE2 * ozone);
                 // `groundBlend` fades the moon by where the *viewer* looks, so it is 0 everywhere above the skyline
                 // and a disc one degree up still rendered at full strength. The rise band is therefore keyed to the
                 // moon's own elevation -- the same lifted elevation the transmittance above uses -- which is what
@@ -501,7 +575,8 @@ Shader "Skybox/EAStudio/ProceduralSky"
                 }
 
                 // Synchronize ground transition: ground smoothly covers sky, clouds, and sun below horizon!
-                float3 groundBase = _GroundColor.rgb * (saturate(lightDir.y * 2.0 + 0.2) * 0.6 + 0.1);
+                float3 groundBase = TwilightGroundColor(_GroundColor.rgb, lightDir.y)
+                    * (saturate(lightDir.y * 2.0 + 0.2) * 0.6 + 0.1);
                 scattering = lerp(scattering, groundBase, groundBlend);
 
                 // Linear exposure

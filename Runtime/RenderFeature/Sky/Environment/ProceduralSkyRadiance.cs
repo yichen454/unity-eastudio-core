@@ -112,7 +112,8 @@ namespace EAStudio.Core.RenderFeature.Sky
 
             Vector3 lightDir = NormalizeSunDirection();
 
-            Vector3 groundBase = groundColorLinear * (Mathf.Clamp01(lightDir.y * 2f + 0.2f) * 0.6f + 0.1f);
+            Vector3 groundBase = TwilightGroundColor(groundColorLinear, lightDir.y)
+                * (Mathf.Clamp01(lightDir.y * 2f + 0.2f) * 0.6f + 0.1f);
 
             if (groundBlend >= 0.999f)
                 return groundBase * exposureValue;
@@ -138,7 +139,8 @@ namespace EAStudio.Core.RenderFeature.Sky
             float adjLightY = AdjustedLightY(lightDir);
             float ly = adjLightY;
 
-            Vector3 sunTransmittance = AtmosphereTransmittance(new Vector3(lightDir.x, ly, lightDir.z), thickness, haze, hbias, kOzoneMultiplier * ozone);
+            Vector3 sunTransmittance = AtmosphereTransmittance(
+                new Vector3(lightDir.x, ly, lightDir.z), thickness, haze, SunAirMass(ly), kOzoneMultiplier * ozone);
             Vector3 lightColor = sunTransmittance * kSolarIrradiance;
 
             float costh = Vector3.Dot(rayDir, lightDir);
@@ -146,26 +148,39 @@ namespace EAStudio.Core.RenderFeature.Sky
             float phaseM = PhaseM(costh, 0.88f) * MieHorizonWeight(rayDir.y, lightDir.y);
 
             float forwardMie = 1f + (phaseM - 1f) * sunBrightnessValue;
-            float nightPhase = kNightLight * phaseR;
+            float twilightWindow = TwilightWindow(adjLightY);
+            float nightPhase = kNightLight * phaseR * (1f - 0.75f * twilightWindow);
 
-            Vector3 rayleigh = (phaseR + phaseR * kFakeMultiScatter) * lightColor + new Vector3(nightPhase, nightPhase, nightPhase);
             Vector3 mie = (forwardMie + phaseR * kFakeMultiScatter) * lightColor * sunBrightnessValue
                 + new Vector3(nightPhase, nightPhase, nightPhase);
             mie = Vector3.Scale(mie, kMieColor);
+
+            // HDRP's multiple-scattering LUT keeps the zenith cooler than the direct low-sun beam. Recover a
+            // restrained neutral Rayleigh source only at high view elevations, leaving the orange horizon and
+            // Mie layer untouched. This avoids a uniformly red-brown dome with only a few ALU operations.
+            float upperSky = SmoothStep(0.1f, 0.8f, Mathf.Max(rayDir.y, 0f));
+            float rayleighRecovery = upperSky * twilightWindow * 0.70f;
+            Vector3 rayleighLight = Vector3.Lerp(lightColor, new Vector3(kSolarIrradiance, kSolarIrradiance, kSolarIrradiance), rayleighRecovery);
+            Vector3 rayleigh = (phaseR + phaseR * kFakeMultiScatter) * rayleighLight
+                + new Vector3(nightPhase, nightPhase, nightPhase);
 
             Vector3 scattering = Vector3.Scale(mie, MieTerm(opticalDepth, densityM))
                 + Vector3.Scale(rayleigh, RayleighTerm(opticalDepth, densityR));
             scattering *= skyBrightnessValue;
 
-            // PhysicallyBasedSky retains a weak warm aerial veil across the dome at sunrise and sunset.
-            // Add the same low-sun contribution here so the upper sky does not stay blue while the clouds
-            // have already turned yellow. The small scale keeps noon unchanged and avoids flattening detail.
-            float lowSunWarmth = 1f - SmoothStep(0.05f, 0.35f, Mathf.Max(lightDir.y, 0f));
-            scattering += Vector3.Scale(lightColor, new Vector3(1f, 1.25f, 0.42f))
-                * (0.10f * lowSunWarmth * skyBrightnessValue);
+            // HDRP's sky-view LUT keeps a soft, warm multiple-scattering band at sunset even after the direct
+            // solar transmittance has become small. Mirror that band analytically for the visible sky and probe.
+            scattering *= TwilightDomeAttenuation(twilightWindow, upperSky);
+            // Keep the low-sun multiple-scattering veil outside the direct-dome attenuation. HDRP's sky-view LUT
+            // suppresses the direct beam overhead while retaining a warm aerial fill across the upper atmosphere.
+            scattering += TwilightHorizonInscatter(lightColor, adjLightY, rayDir.y, skyBrightnessValue);
 
             if (!hasNightSkyMap)
-                scattering += nightSkyColorLinear * SmoothStep(0.1f, -0.33f, adjLightY);
+            {
+                // Keep the fallback night colour as a true handoff. Adding it to the daytime dome leaves the
+                // atmosphere bright well after sunset, unlike the shader's night-HDRI branch.
+                scattering = Vector3.Lerp(scattering, nightSkyColorLinear, NightWeight(lightDir));
+            }
 
             // Planet absorption for rays that graze or fall below the horizon.
             if (t1.y > 0f)
@@ -184,8 +199,9 @@ namespace EAStudio.Core.RenderFeature.Sky
             if (enableMoon && moonHaloIntensity > 0f)
             {
                 Vector3 moonDir = NormalizeMoonDirection();
+                float moonAdjustedY = AdjustedLightY(moonDir);
                 Vector3 moonTransmittance = AtmosphereTransmittance(
-                    new Vector3(moonDir.x, AdjustedLightY(moonDir), moonDir.z), thickness, haze, hbias, kOzoneMultiplier * ozone);
+                    new Vector3(moonDir.x, moonAdjustedY, moonDir.z), thickness, haze, SunAirMass(moonAdjustedY), kOzoneMultiplier * ozone);
                 float moonHorizonFade = Mathf.Clamp01(1f - groundBlend * 2f);
                 // Mirrors the shader: the rise band is keyed to the moon's own elevation, because groundBlend only
                 // knows where the viewer looks and is 0 everywhere above the skyline.
@@ -216,15 +232,15 @@ namespace EAStudio.Core.RenderFeature.Sky
                 return Vector3.zero;
 
             Vector3 lightDir = NormalizeSunDirection();
-            float hbias = HeightBias(rayDir);
 
             float sunBrightnessValue = Mathf.Max(sunBrightness, 0f);
             float thickness = Mathf.Max(atmosphereThickness, 0f);
             float haze = Mathf.Max(aerosolHaze, 0f);
             float ozone = Mathf.Max(ozoneAbsorption, 0f);
 
+            float adjustedLightY = AdjustedLightY(lightDir);
             Vector3 sunTransmittance = AtmosphereTransmittance(
-                new Vector3(lightDir.x, AdjustedLightY(lightDir), lightDir.z), thickness, haze, hbias, kOzoneMultiplier * ozone);
+                new Vector3(lightDir.x, adjustedLightY, lightDir.z), thickness, haze, SunAirMass(adjustedLightY), kOzoneMultiplier * ozone);
 
             float sunAttenuation = CalcSunAttenuation(lightDir, rayDir, sunSizeValue, Mathf.Clamp(sunConvergence, 1f, 30f));
             if (sunAttenuation <= 0f)
@@ -314,7 +330,11 @@ namespace EAStudio.Core.RenderFeature.Sky
         /// </summary>
         public static float AdjustedLightY(Vector3 lightDir)
         {
-            float y = lightDir.y;
+            return AdjustedLightY(lightDir.y);
+        }
+
+        private static float AdjustedLightY(float y)
+        {
             return Mathf.Clamp(y + Mathf.Clamp01(-y + 0.02f) * Mathf.Clamp01(y + 0.7f), -1f, 1f);
         }
 
@@ -326,6 +346,21 @@ namespace EAStudio.Core.RenderFeature.Sky
         public static float NightWeight(Vector3 lightDir)
         {
             return SmoothStep(0.04f, -0.20f, AdjustedLightY(lightDir));
+        }
+
+        /// <summary>
+        /// Low-sun window shared by the cloud ambient fill and the visible dome. This is intentionally a scalar
+        /// helper so the CloudLayer can reduce its probe fill without adding another GPU sample or changing the
+        /// artist-authored <c>ambientProbeDimmer</c> range.
+        /// </summary>
+        public static float TwilightWeight(Vector3 lightDir)
+        {
+            float lengthSq = lightDir.sqrMagnitude;
+            if (lengthSq < 0.001f)
+                return 0f;
+
+            lightDir *= 1f / Mathf.Sqrt(lengthSq);
+            return TwilightWindow(AdjustedLightY(lightDir));
         }
 
         /// <summary>
@@ -346,13 +381,12 @@ namespace EAStudio.Core.RenderFeature.Sky
             float lengthSq = dir.sqrMagnitude;
             dir = lengthSq < 0.001f ? Vector3.up : dir * (1f / Mathf.Sqrt(lengthSq));
 
-            float hbias = HeightBias(dir);
             Vector3 adjusted = new Vector3(dir.x, AdjustedLightY(dir), dir.z);
             return AtmosphereTransmittance(
                 adjusted,
                 Mathf.Max(atmosphereThickness, 0f),
                 Mathf.Max(aerosolHaze, 0f),
-                hbias,
+                SunAirMass(adjusted.y),
                 kOzoneMultiplier * Mathf.Max(ozoneAbsorption, 0f));
         }
 
@@ -373,7 +407,11 @@ namespace EAStudio.Core.RenderFeature.Sky
                 return Vector3.zero;
 
             float elevation01 = Mathf.Clamp01((dir.y - horizonCos) / Mathf.Max(1e-4f, 1f - horizonCos));
-            float airMass = Mathf.Lerp(3.0f, 0.65f, Mathf.Sqrt(elevation01));
+            // A cloud deck is already above most of the dense boundary layer. Reusing the ground-level
+            // air mass (3 at the deck horizon) over-attenuates the green and blue channels and turns the
+            // sunset deck into a dark red sheet. HDRP evaluates the beam from the cloud point, so use a
+            // shorter high-altitude path while retaining the grazing-sun increase near the deck horizon.
+            float airMass = Mathf.Lerp(1.85f, 0.65f, Mathf.Sqrt(elevation01));
             float altitudeDensity = Mathf.Exp(-Mathf.Max(0f, altitude) / 8000f);
             Vector3 adjusted = new Vector3(dir.x, AdjustedLightY(dir), dir.z);
             return AtmosphereTransmittance(adjusted,
@@ -405,13 +443,6 @@ namespace EAStudio.Core.RenderFeature.Sky
             Vector3 moonDir = moonDirection;
             float lengthSq = moonDir.sqrMagnitude;
             return lengthSq < 0.001f ? Vector3.zero : moonDir / Mathf.Sqrt(lengthSq);
-        }
-
-        /// <summary>Atmospheric density bias of a ray (the shader's <c>hbias</c>), which also drives the sun extinction.</summary>
-        private static float HeightBias(Vector3 rayDir)
-        {
-            Vector2 t2 = SphereIntersection(rayDir, new Vector3(0f, -kPlanetRadius, 0f), kPlanetRadius + kAtmosphereHeight);
-            return 1f - 1f / (2f + t2.y * t2.y * kDensityHeightMod);
         }
 
         /// <summary>
@@ -474,11 +505,56 @@ namespace EAStudio.Core.RenderFeature.Sky
 
         private static float MieHorizonWeight(float viewY, float sunY)
         {
-            float viewWeight = 0.15f + 0.85f * SmoothStep(0.65f, -0.05f, viewY);
-            // HDRP keeps a warm aerosol veil in the upper sky while the sun is near the horizon.
-            // Increase only the low-sun floor so midday retains the blue Rayleigh dome.
-            float lowSun = 1f - SmoothStep(0.05f, 0.35f, Mathf.Max(sunY, 0f));
-            return Mathf.Lerp(viewWeight, Mathf.Max(viewWeight, 0.38f), lowSun);
+            float viewWeight = 0.12f + 0.88f * SmoothStep(0.65f, -0.05f, viewY);
+            float lowSun = 1f - SmoothStep(0.02f, 0.35f, Mathf.Max(sunY, 0f));
+            float lowerSky = 1f - SmoothStep(0.05f, 0.55f, Mathf.Max(viewY, 0f));
+            return Mathf.Clamp01(viewWeight + 0.20f * lowSun * lowerSky);
+        }
+
+        private static float SunAirMass(float lightY)
+        {
+            float aboveHorizon = 1f - SmoothStep(0f, 0.6f, Mathf.Max(lightY, 0f));
+            float belowHorizon = Mathf.Clamp01(-lightY / 0.35f);
+            // Keep the optical path at or above one air mass around the horizon. The old capped curve
+            // reduced extinction exactly where HDRP's sky-view LUT starts to redden, making dusk snap late.
+            return 0.52f + 0.75f * aboveHorizon + 1.10f * belowHorizon;
+        }
+
+        private static Vector3 TwilightHorizonInscatter(Vector3 lightColor, float sunY, float viewY, float skyBrightness)
+        {
+            float twilight = TwilightWindow(sunY);
+            float horizon = 1f - SmoothStep(0f, 0.55f, Mathf.Max(viewY, 0f));
+            // HDRP's multiple scattering is visible above the exact horizon. Keep a restrained amount in the
+            // upper dome so the sky does not stay blue while the cloud deck has already turned orange.
+            float viewWeight = Mathf.Lerp(0.05f, 1f, horizon);
+            float colorLerp = Mathf.Clamp01(sunY * 2f + 0.5f);
+            Vector3 sunsetColor = Vector3.Lerp(new Vector3(1f, 0.24f, 0.055f), new Vector3(1f, 0.66f, 0.28f), colorLerp);
+            // Keep a small solar-independent floor. HDRP's multiple-scattering LUT retains sunset radiance after
+            // direct transmittance has collapsed, while the old term followed lightColor and became too dark.
+            float warmRadiance = Mathf.Max(lightColor.x, 0f) * 0.18f + 0.16f;
+            return sunsetColor * (warmRadiance * twilight * viewWeight * skyBrightness);
+        }
+
+        private static float TwilightDomeAttenuation(float twilight, float upperSky)
+        {
+            // Keep the low-sun falloff continuous across elevation. A clamped linear ramp creates a flat dark
+            // plateau over the zenith, which then produces a visible brown-to-purple band in the sky gradient.
+            return Mathf.Exp(-0.90f * twilight * upperSky);
+        }
+
+        private static float TwilightWindow(float sunY)
+        {
+            // A broad dusk window avoids the abrupt red jump between two adjacent TOD samples.
+            // It starts while the sun is still above the horizon and leaves a visible afterglow until roughly
+            // seven degrees below it, where the night ramp takes over.
+            float sunsetOnset = 1f - SmoothStep(-0.12f, 0.55f, sunY);
+            float afterglow = SmoothStep(-0.75f, -0.10f, sunY);
+            return sunsetOnset * afterglow;
+        }
+
+        private static Vector3 TwilightGroundColor(Vector3 groundColor, float sunY)
+        {
+            return Vector3.Lerp(groundColor, new Vector3(0.32f, 0.08f, 0.02f), 0.35f * TwilightWindow(AdjustedLightY(sunY)));
         }
 
         private static Vector3 RayleighTerm(float opticalDepth, float densityR)

@@ -43,6 +43,9 @@ namespace EAStudio.Core.RenderFeature.Sky
         // The directional light is an object-lighting control and intentionally fades at dusk, while
         // atmospheric scattering keeps a constant solar irradiance and applies spectral transmittance.
         private const float k_CloudSolarIrradiance = 3f;
+        // Core extension: a subdued moon fill keeps night clouds readable without overpowering the HDRP-style
+        // sky ambient probe. The multiplier is deliberately below one because HDRP's Cloud Layer has no direct moon term.
+        private const float k_CloudMoonIrradiance = 0.80f;
 
         private static readonly int s_CloudTextureID = Shader.PropertyToID("_CloudTexture");
 
@@ -55,6 +58,7 @@ namespace EAStudio.Core.RenderFeature.Sky
         private static readonly int s_TintID = Shader.PropertyToID("_CloudTint");
         private static readonly int s_AmbientProbeDimmerID = Shader.PropertyToID("_CloudAmbientProbeDimmer");
         private static readonly int s_AmbientColorID = Shader.PropertyToID("_CloudAmbientColor");
+        private static readonly int s_DuskFillColorID = Shader.PropertyToID("_CloudDuskFillColor");
         private static readonly int s_AltitudeID = Shader.PropertyToID("_CloudAltitude");
         private static readonly int s_HorizonFadeID = Shader.PropertyToID("_CloudHorizonFade");
         private static readonly int s_RotationID = Shader.PropertyToID("_CloudRotation");
@@ -156,7 +160,7 @@ namespace EAStudio.Core.RenderFeature.Sky
             // sunrise/sunset warmth, while feeding the animated light gradient into this term would redden
             // the clouds a second time and make the horizon oversaturated.
             Color sunColor = Color.white * k_CloudSolarIrradiance;
-            Color moonColor = tod != null ? tod.CurrentMoonRadiance : Color.black;
+            Color moonColor = tod != null ? tod.CurrentMoonRadiance * k_CloudMoonIrradiance : Color.black;
 
             // The deck sits inside the atmosphere, so its light is sunlight that has already crossed the whole
             // column. Tinting it with the dome's own transmittance is HDRP's `EvaluateSunColorAttenuation` on the
@@ -198,12 +202,31 @@ namespace EAStudio.Core.RenderFeature.Sky
             mat.SetFloat(s_RaymarchingID, cloudLayer.lighting.value ? 1f : 0f);
             mat.SetFloat(s_RaymarchingStepsID, cloudLayer.steps.value);
             mat.SetFloat(s_RaymarchingDensityID, cloudLayer.thickness.value);
-            mat.SetFloat(s_AmbientProbeDimmerID, cloudLayer.ambientProbeDimmer.value);
             // HDRP samples the ambient probe straight down: a cloud base is lit by whatever is below it, not
             // by the sky it is hiding. The probe here is the one ProceduralSkyController bakes each frame, so
             // the cloud shadow side tracks the sky instead of sitting at a hardcoded grey.
             Color ambientDown = EvaluateAmbientDown();
-            mat.SetColor(s_AmbientColorID, ambientDown);
+            // HDRP applies the authored dimmer once to the down-facing probe. The probe already includes the
+            // procedural sky's twilight and night handoff, so applying another low-sun scale or warm tint here
+            // would double-attenuate the only fill left after direct sunlight drops below the cloud deck.
+            mat.SetFloat(s_AmbientProbeDimmerID, cloudLayer.ambientProbeDimmer.value);
+            // SphericalHarmonicsL2.Evaluate returns the reconstructed probe in linear radiance. SetVector keeps
+            // that value linear; SetColor would apply Unity's sRGB property decode a second time on linear projects.
+            mat.SetVector(s_AmbientColorID, new Vector4(ambientDown.r, ambientDown.g, ambientDown.b, 1f));
+            // HDRP's sky-view LUT keeps a restrained afterglow while the sun is just below the cloud-shell
+            // horizon. Add that low-cost fill only in the short post-sunset band so the deck does not snap from
+            // warm direct light to a black silhouette, while the later night probe remains dark.
+            float belowHorizon = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(-sunDir.y / 0.16f));
+            float nightFade = 1f - ProceduralSkyRadiance.NightWeight(sunDir);
+            float duskFill = belowHorizon * nightFade;
+            float duskColorLerp = Mathf.Clamp01(sunDir.y * 2f + 0.5f);
+            Color duskColor = Color.Lerp(new Color(0.75f, 0.55f, 0.45f), new Color(0.70f, 0.75f, 0.95f), duskColorLerp);
+            const float kDuskFillRadiance = 0.04f;
+            mat.SetVector(s_DuskFillColorID, new Vector4(
+                duskColor.r * kDuskFillRadiance * duskFill,
+                duskColor.g * kDuskFillRadiance * duskFill,
+                duskColor.b * kDuskFillRadiance * duskFill,
+                1f));
             mat.SetFloat(s_MapTileSizeID, k_CloudMapTileSizeMeters);
             mat.SetFloat(s_UpperHemisphereOnlyID, cloudLayer.upperHemisphereOnly.value ? 1f : 0f);
             // Cosine of the deck's horizon dip. Negative, because the deck can see slightly below the
